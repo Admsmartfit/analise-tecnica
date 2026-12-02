@@ -778,16 +778,35 @@ def create_app(root: Path | None = None, settings: Settings | None = None, token
     def services_overview() -> dict[str, Any]:
         from ts.app import services as sv
 
+        import logging
+        import traceback
+
         s = ctx.settings
-        last_runs = ctx.query(
-            "SELECT routine, session_date, started_at, status, error FROM runs r WHERE started_at = "
-            "(SELECT MAX(started_at) FROM runs WHERE routine = r.routine) ORDER BY routine")
+        errors: list[str] = []
+
+        def part(name: str, fn: Any, default: Any) -> Any:
+            # one broken part (scheduler, Cérebro probe, database) must never blank the whole Central
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger("ts.app.api").error("services %s: %s", name, traceback.format_exc())
+                errors.append(f"{name}: {type(e).__name__}: {e}")
+                return default
+
+        def runs() -> list[dict[str, Any]]:
+            df = ctx.query("SELECT routine, session_date, started_at, status, error FROM runs r WHERE started_at = "
+                           "(SELECT MAX(started_at) FROM runs WHERE routine = r.routine) ORDER BY routine")
+            return _records(df) if not df.empty else []
+
+        cerebro = part("cerebro", lambda: cerebro_status(ctx), {"enabled": s.cerebro.enabled})
+        cerebro["config"] = s.cerebro.model_dump()
         return {
-            "tasks": sv.tasks_status(),
-            "cerebro": cerebro_status(ctx) | {"config": s.cerebro.model_dump()},
+            "tasks": part("tarefas", sv.tasks_status, []),
+            "cerebro": cerebro,
             "data_provider": s.data.provider, "telegram_enabled": s.telegram.enabled, "mode": s.execution.mode,
             "root": str(root), "local_config": str(root / "config" / "settings.local.yaml"),
-            "last_runs": _records(last_runs) if not last_runs.empty else [],
+            "last_runs": part("rotinas", runs, []),
+            "errors": errors,
         }
 
     @app.post("/api/services/task")

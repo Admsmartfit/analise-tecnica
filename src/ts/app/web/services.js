@@ -31,7 +31,7 @@ export function setupServices({ api, toast, esc, ico, dmy, onChange, onRestart }
 
   function problems() {
     if (!data) return [];
-    const out = [];
+    const out = (data.errors || []).map((e) => `Parte da Central não carregou (${e}). Mande esta mensagem para o suporte.`);
     const eod = (data.last_runs || []).find((r) => r.routine === 'eod');
     const eodFailed = eod && eod.status === 'FAILED';
     for (const t of data.tasks) {
