@@ -31,7 +31,9 @@ function Log($m) { $line = "{0:s} {1}" -f (Get-Date), $m; Add-Content -Path $log
 function Notify($m) { & $vpy -m ts notify $m *> $null }
 function Invoke-Git([string[]]$argv) {
     # git.exe explícito: uma função chamada "Git" chamaria a si mesma (nomes não diferenciam maiúsculas)
-    $out = & git.exe @argv 2>&1
+    # safe.directory: pasta criada por outro usuário/administrador ("dubious ownership") não trava a atualização
+    $env:GIT_TERMINAL_PROMPT = "0"
+    $out = & git.exe -c "safe.directory=$($Root -replace '\\','/')" @argv 2>&1
     if ($LASTEXITCODE -ne 0) { throw "git $($argv -join ' ') falhou: $out" }
     return $out
 }

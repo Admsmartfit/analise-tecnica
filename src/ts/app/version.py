@@ -1,6 +1,7 @@
 """Installed vs available version (git) and the in-app "update now" action used by the dashboard and CLI."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -19,9 +20,38 @@ UPDATE_EXIT_CODES = {
 }
 
 
+def explain_git_error(text: str) -> str:
+    """Plain-Portuguese cause for the usual git failures on the trading PC."""
+    t = text.lower()
+    if "dubious ownership" in t or "safe.directory" in t:
+        return "o Git recusou a pasta por 'propriedade duvidosa' (instalada por outro usuário/administrador)"
+    if "could not resolve host" in t or "unable to access" in t and "resolve" in t:
+        return "sem internet (o computador não encontrou o github.com)"
+    if "failed to connect" in t or "connection timed out" in t or "timed out" in t:
+        return "a conexão com o GitHub não respondeu (internet lenta, firewall ou proxy)"
+    if "authentication failed" in t or "could not read username" in t or "terminal prompts disabled" in t:
+        return "o GitHub pediu login (repositório privado sem credencial salva neste PC)"
+    if "repository not found" in t:
+        return "repositório não encontrado (endereço errado ou sem permissão)"
+    if "not a git repository" in t:
+        return "a pasta da instalação não é um repositório git"
+    return text.strip().splitlines()[-1][:300] if text.strip() else "erro desconhecido do git"
+
+
 def _git(args: list[str], root: Path = ROOT, timeout: float = 30.0) -> str:
-    out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=True,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # safe.directory: the installer may have created the folder as another user/admin -> "dubious ownership".
+    # GIT_TERMINAL_PROMPT=0: never hang on an invisible password prompt (the terminal has no console).
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    cmd = ["git", "-c", f"safe.directory={Path(root).resolve().as_posix()}", *args]
+    try:
+        out = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=timeout, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except FileNotFoundError as e:
+        raise OSError("o Git não está instalado (ou não está no PATH) neste computador") from e
+    except subprocess.TimeoutExpired as e:
+        raise OSError("o GitHub demorou demais para responder (internet lenta ou bloqueada)") from e
+    if out.returncode != 0:
+        raise OSError(explain_git_error(out.stderr or out.stdout))
     return out.stdout.strip()
 
 
