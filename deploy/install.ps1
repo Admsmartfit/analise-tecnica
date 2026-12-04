@@ -117,7 +117,23 @@ Set-Location $Root
 # ---------------------------------------------------------------- 4. venv + pacote
 Step "Ambiente virtual e dependências"
 $vpy = Join-Path $Root ".venv\Scripts\python.exe"
-if (-not (Test-Path $vpy)) { Run $py @("-m", "venv", (Join-Path $Root ".venv")) }
+$venvDir = Join-Path $Root ".venv"
+# Ambiente existente mas quebrado (instalação interrompida, antivírus apagou arquivos do pip):
+# testa o pip e, se não funcionar, recria o .venv do zero (os dados ficam em data\, não no .venv).
+if (Test-Path $vpy) {
+    & $vpy -m pip --version *> $null
+    $pipOk = ($LASTEXITCODE -eq 0)
+    if ($pipOk) { & $vpy -c "import pip._internal.commands.install, pip._vendor.rich._emoji_codes" *> $null; $pipOk = ($LASTEXITCODE -eq 0) }
+    if (-not $pipOk) {
+        Write-Host "    Ambiente Python (.venv) corrompido: recriando do zero..." -ForegroundColor Yellow
+        Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+            Where-Object { $_.ExecutablePath -like "$venvDir*" -or $_.CommandLine -like "*$venvDir*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep 1
+        Remove-Item -Recurse -Force $venvDir
+    }
+}
+if (-not (Test-Path $vpy)) { Run $py @("-m", "venv", $venvDir) }
 Run $vpy @("-m", "pip", "install", "--upgrade", "pip", "--quiet")
 if (Test-Path (Join-Path $Root "requirements.lock")) {
     Run $vpy @("-m", "pip", "install", "-r", "requirements.lock", "--quiet")

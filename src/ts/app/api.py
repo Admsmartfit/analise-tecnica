@@ -776,8 +776,6 @@ def create_app(root: Path | None = None, settings: Settings | None = None, token
 
     @app.get("/api/services")
     def services_overview() -> dict[str, Any]:
-        from ts.app import services as sv
-
         import logging
         import traceback
 
@@ -801,7 +799,8 @@ def create_app(root: Path | None = None, settings: Settings | None = None, token
         cerebro = part("cerebro", lambda: cerebro_status(ctx), {"enabled": s.cerebro.enabled})
         cerebro["config"] = s.cerebro.model_dump()
         return {
-            "tasks": part("tarefas", sv.tasks_status, []),
+            # import inside the part: a missing dependency (broken .venv) shows up as a message, not a blank 500
+            "tasks": part("tarefas", lambda: __import__("ts.app.services", fromlist=["x"]).tasks_status(), []),
             "cerebro": cerebro,
             "data_provider": s.data.provider, "telegram_enabled": s.telegram.enabled, "mode": s.execution.mode,
             "root": str(root), "local_config": str(root / "config" / "settings.local.yaml"),
